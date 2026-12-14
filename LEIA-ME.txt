@@ -1,0 +1,38 @@
+RESGATE GRÁTIS - pega sozinho os jogos grátis da Steam, Epic Games e GOG
+==========================================================================
+
+COMO USAR
+  1. Extraia esta pasta para um lugar fixo (ex.: Documentos\ResgateGratis).
+     Não rode de dentro do .zip.
+  2. Dê dois cliques em ResgateGratis.exe.
+  3. Siga o assistente: escolha as lojas, entre nas suas contas
+     e deixe ligada a opção de rodar sozinho.
+  Pronto. Ele roda quando o PC liga (e todo dia no horário escolhido)
+  e avisa por notificação quando resgatar algo ou precisar de você.
+
+"O WINDOWS PROTEGEU O COMPUTADOR"?
+  Aparece com programas novos que não têm assinatura paga.
+  Clique em "Mais informações" e depois em "Executar assim mesmo".
+  O código do app pode ser conferido em:
+  https://github.com/ClaudioCastros/ResgateGratis
+
+É SEGURO?
+  - Você entra nas lojas pelo site oficial, numa janela do Edge.
+  - O app NÃO lê nem guarda sua senha. Fica salva só a sessão
+    ("lembrar de mim"), neste PC, em %LOCALAPPDATA%\ResgateGratis.
+  - Nada é enviado para outro lugar além das próprias lojas.
+  - A Epic costuma pedir um captcha: o app mostra a janela e você resolve.
+  - Automatizar o resgate pode não ser permitido pelos termos de alguma loja.
+    Use por sua conta.
+
+ATUALIZAR
+  Quando sair uma versão nova, o app avisa. Baixe o .zip novo e extraia
+  por cima desta pasta: login e histórico são mantidos.
+
+PROBLEMAS?
+  Abra o app, escolha "Gerar relatório para suporte" e envie o arquivo
+  que aparece na Área de Trabalho para quem te passou o app.
+
+DESINSTALAR
+  Abra o app, desligue "Rodar sozinho ao ligar o PC" e apague esta pasta.
+  Para apagar também login e histórico: apague %LOCALAPPDATA%\ResgateGratis.

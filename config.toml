@@ -1,0 +1,27 @@
+# Resgate Grátis - padrões para DESENVOLVIMENTO (ignorado no .exe).
+# As escolhas feitas pelo menu "Configurações" ficam em dados/config.json e têm prioridade
+# sobre este arquivo. Para voltar a usar só este arquivo, apague dados/config.json.
+
+# Lojas verificadas, nesta ordem: "steam", "epic", "gog"
+lojas = ["steam", "epic", "gog"]
+
+# País usado para consultar as promoções (código de 2 letras)
+pais = "BR"
+
+[navegador]
+# "msedge" (já vem no Windows) ou "chrome"
+canal = "msedge"
+# true  = a janela do navegador fica escondida e só aparece se precisar de você (ex.: captcha)
+# false = mostra o navegador trabalhando
+oculto = true
+
+[steam]
+# A Steam também dá DLCs de graça (ex.: pacotes de jogos free-to-play). false = só jogos.
+incluir_dlc = true
+
+[inicializacao]
+# Quando roda sozinho (ao ligar o PC / tarefa diária): segundos até a janela fechar.
+# A janela fica minimizada; avisos chegam por notificação do Windows.
+fechar_apos = 15
+# Tempo máximo esperando a internet conectar após ligar o PC (segundos)
+aguardar_internet = 180
