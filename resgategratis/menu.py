@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import argparse
 import logging
+import subprocess
 import webbrowser
 
 from rich import box
 from rich.table import Table
 
-from . import atualizacao, cli, config, inicializacao, ui
+from . import atualizacao, cli, codigos, config, inicializacao, ui
 from .lojas import LOJAS
 from .navegador import NavegadorAusente, PerfilEmUso
 from .ui import Confirma, Pergunta, console
@@ -188,6 +189,102 @@ def _entrar(cfg: dict) -> None:
     _rodar(acao)
 
 
+def _copiar(texto: str) -> bool:
+    try:
+        subprocess.run(["clip"], input=texto.encode("utf-16-le"), check=True, creationflags=0x08000000)
+        return True
+    except Exception:
+        return False
+
+
+def _codigos() -> None:
+    """Códigos de ativação: abrir a página de ativação, copiar o código, marcar como ativado."""
+    while True:
+        console.clear()
+        lista = codigos.pendentes() + [c for c in codigos.carregar() if codigos.situacao(c) != "pendente"]
+        if not lista:
+            ui.ok("Nenhum código de ativação guardado.")
+            cli.pausar()
+            return
+        ui.painel_codigos(codigos.pendentes())
+        itens = []
+        for i, c in enumerate(lista, 1):
+            sit = codigos.situacao(c)
+            if sit == "ativado":
+                estado = "[green]✔ ativado[/]"
+            elif sit == "expirado":
+                estado = f"[dim]✖ {codigos.prazo_texto(c)}[/]"
+            else:
+                estado = f"[yellow]{codigos.prazo_texto(c)}[/]"
+            itens.append((str(i), f"{ui.e(c['titulo'])} [dim]({ui.e(c.get('plataforma') or 'outra loja')})[/] · {estado}"))
+        _opcoes(itens + [("0", "Voltar")], "Escolha o código")
+        escolha = Pergunta.ask("Opção", choices=[str(i) for i in range(len(lista) + 1)], show_choices=False)
+        if escolha == "0":
+            return
+        c = lista[int(escolha) - 1]
+        acoes = [("1", "Abrir a página de ativação" + ("" if c.get("ativar_em") else " [dim](não informada)[/]")),
+                 ("2", "Copiar o código"),
+                 ("3", "Já ativei: parar de lembrar" if not c.get("ativado_em") else "[dim]Já marcado como ativado[/]"),
+                 ("0", "Voltar")]
+        console.print()
+        _opcoes(acoes, f"{ui.e(c['titulo'])}: código {ui.e(c['codigo'])}")
+        acao = Pergunta.ask("Opção", choices=["0", "1", "2", "3"], show_choices=False)
+        if acao == "1" and c.get("ativar_em"):
+            webbrowser.open(c["ativar_em"])
+            ui.info("A página abriu no seu navegador. Depois de ativar, volte e escolha 'Já ativei'.")
+            cli.pausar()
+        elif acao == "2":
+            if _copiar(c["codigo"]):
+                ui.ok("Código copiado. É só colar (Ctrl+V) na página da loja.")
+            else:
+                ui.aviso(f"Não consegui copiar. Anote o código: [bold]{ui.e(c['codigo'])}[/]")
+            cli.pausar()
+        elif acao == "3":
+            codigos.marcar_ativado(c["loja"], c["id"])
+
+
+def _verificar_atualizacao(nova: dict | None) -> dict | None:
+    """Consulta o GitHub na hora. Retorna a versão nova (para o aviso do menu) ou None."""
+    if nova:  # já se sabe de uma versão nova: a opção vira "Baixar"
+        webbrowser.open(nova["url"])
+        ui.info(f"A página da versão [bold]{nova['versao']}[/] abriu no seu navegador.")
+        _instrucoes_atualizar()
+        cli.pausar()
+        return nova
+    try:
+        with ui.etapa("Consultando a versão mais recente no GitHub..."):
+            r = atualizacao.consultar()
+    except Exception as ex:
+        log.warning("verificação de atualização falhou: %s", ex)
+        ui.erro("Não consegui consultar agora. Confira a internet e tente de novo em alguns minutos.")
+        cli.pausar()
+        return None
+    from . import __version__
+
+    if not r["nova"]:
+        ui.ok(f"Você já está na versão mais recente: [bold]{__version__}[/]")
+        cli.pausar()
+        return None
+    data = ""
+    if r.get("data"):
+        a, m, d = r["data"].split("-")
+        data = f" [dim](publicada em {d}/{m}/{a})[/]"
+    ui.aviso(f"Nova versão disponível: [bold]{r['versao']}[/]{data}. Você está na {__version__}.")
+    nova = {"versao": r["versao"], "url": r["url"]}
+    if Confirma.ask("Abrir a página de download?", default=True):
+        webbrowser.open(r["url"])
+        _instrucoes_atualizar()
+    cli.pausar()
+    return nova
+
+
+def _instrucoes_atualizar() -> None:
+    ui.info(
+        "Baixe o [bold]ResgateGratis-v….zip[/], feche este app e extraia o zip [bold]por cima desta pasta[/].\n"
+        "    Login, histórico e códigos são mantidos."
+    )
+
+
 def _alternar_inicializacao(cfg: dict) -> None:
     if inicializacao.ativo():
         cli.cmd_desinstalar(None, cfg)
@@ -215,11 +312,19 @@ def executar(cfg: dict) -> int:
             ("4", "Histórico de resgates"),
             ("5", "Configurações"),
             ("6", f"Rodar sozinho ao ligar o PC: {'[green]LIGADO[/]' if auto else '[yellow]DESLIGADO[/]'}"),
-            ("7", "Gerar relatório para suporte" if not nova else f"[bold]Baixar a versão {nova['versao']}[/]"),
+            ("7", f"[bold]Baixar a versão {nova['versao']}[/]" if nova else "Verificar atualização"),
+            ("8", "Gerar relatório para suporte"),
         ]
-        if nova:
-            itens.append(("8", "Gerar relatório para suporte"))
+        pendentes = codigos.pendentes()
+        opcao_codigos = "9" if codigos.carregar() else None
+        if opcao_codigos:
+            rotulo = f"[bold yellow]Códigos para ativar ({len(pendentes)})[/]" if pendentes else "Códigos de ativação"
+            itens.append((opcao_codigos, rotulo))
         itens.append(("0", "Sair"))
+        for c in pendentes:  # lembrete fixo até você ativar
+            console.print(f"  {ui.linha_codigo(c)}")
+        if pendentes:
+            console.print(f"  [dim]   Detalhes, link e 'já ativei': opção {opcao_codigos}.[/]")
         _opcoes(itens, "O que você quer fazer?")
         escolha = Pergunta.ask("Opção", choices=[c for c, _ in itens], show_choices=False)
         console.clear()
@@ -227,7 +332,9 @@ def executar(cfg: dict) -> int:
         resgatar = argparse.Namespace(lojas=None, simular=False, mostrar=False, inicializacao=False)
         if escolha == "0":
             return 0
-        if escolha == "1":
+        if escolha == opcao_codigos:
+            _codigos()
+        elif escolha == "1":
             _rodar(cli.cmd_resgatar, resgatar, cfg)
         elif escolha == "2":
             _entrar(cfg)
@@ -239,9 +346,12 @@ def executar(cfg: dict) -> int:
             _configuracoes(cfg)
         elif escolha == "6":
             _rodar(_alternar_inicializacao, cfg)
-        elif escolha == "7" and nova:
-            webbrowser.open(nova["url"])
-        elif escolha in ("7", "8"):
-            ui.info("As capturas de tela do relatório podem mostrar o nome da sua conta nas lojas.")
+        elif escolha == "7":
+            nova = _verificar_atualizacao(nova)
+        elif escolha == "8":
+            ui.info(
+                "As capturas de tela do relatório podem mostrar o nome da sua conta nas lojas. "
+                "Os códigos de ativação são retirados dos logs."
+            )
             if Confirma.ask("Gerar o relatório?", default=True):
                 _rodar(cli.cmd_relatorio, None, cfg)

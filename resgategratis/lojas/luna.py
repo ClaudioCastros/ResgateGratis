@@ -8,6 +8,7 @@ Cada jogo é entregue numa de três formas, indicada pelo fim do endereço da of
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
 from playwright.sync_api import Page
 
@@ -35,6 +36,7 @@ CAMPO_CODIGO = (
 LINK_CODIGO = 'a[data-a-target="claim-code"]'  # "Claim Code": link de ativação já com o código
 DETALHES = '[data-a-target="ClaimStateViewDetailsAndInstructionsLink"]'  # página onde o código fica guardado
 TOPO_SUCESSO = '[data-a-target^="header-state_"]'  # "Success, you received a code to redeem ..."
+PRAZO = '[data-a-target="buy-box_ac-text"] .availability-date .tw-bold'  # title="Jan 8, 2027"
 VINCULAR = '[data-a-target="LinkAccountButton"], [data-a-target="LinkAccountModal"]'
 
 CTA = re.compile(r"^\s*(get game|claim( game| now)?|complete claim)\s*$", re.I)
@@ -45,6 +47,7 @@ JA_TEM_CTA = re.compile(r"collected|claimed|copy code|redeem|play|install|downlo
 SUCESSO = re.compile(r"^\s*success", re.I)
 VINCULAR_TEXTO = re.compile(r"link (your |game )?(\w+ )?account", re.I)
 ID = re.compile(r"amzn1\.pg\.item\.[0-9a-f-]+", re.I)
+PRAZO_NO_TEXTO = re.compile(r"\b(?:by|through|until)\s+([A-Z][a-z]+ \d{1,2}, \d{4})")
 
 PLATAFORMAS = {
     "aga": "Amazon Games",
@@ -63,6 +66,16 @@ RESGATE = {
     "Xbox": "https://redeem.microsoft.com",
     "Ubisoft": "https://store.ubisoft.com/redeem",
 }
+
+
+def prazo_da_oferta(texto: str) -> str | None:
+    """'Jan 8, 2027' -> '2027-01-08'. A página é sempre em inglês (o navegador abre em en-US)."""
+    for formato in ("%b %d, %Y", "%B %d, %Y"):
+        try:
+            return datetime.strptime(texto.strip(), formato).date().isoformat()
+        except ValueError:
+            continue
+    return None
 
 
 def plataforma(href: str) -> str | None:
@@ -193,11 +206,18 @@ class Luna(Loja):
         return True, (usuario.first.inner_text().strip() or None) if visivel(usuario) else None
 
     # --------------------------------------------------------------- resgate
-    def _abrir_oferta(self, p: Page, url: str) -> None:
-        p.goto(url, wait_until="domcontentloaded")
+    def _abrir_oferta(self, p: Page, oferta: Oferta) -> None:
+        p.goto(oferta.url, wait_until="domcontentloaded")
         p.locator(CAIXA).first.wait_for(timeout=30_000)
         self._fechar_cookies(p)
         p.wait_for_timeout(1500)  # o botão muda de "Get game" para o estado da conta depois de carregar
+        loc = p.locator(PRAZO)
+        try:  # "Available through Jan 8, 2027": o código também vence nesse dia
+            prazo = prazo_da_oferta(loc.first.get_attribute("title", timeout=2000) or "") if loc.count() else None
+        except Exception:
+            prazo = None
+        if prazo:
+            oferta.extra["prazo"] = prazo
 
     def _cta(self, p: Page):
         return p.locator(f"{CAIXA} button, {CAIXA} a, [role='dialog'] button").filter(has_text=CTA)
@@ -236,17 +256,30 @@ class Luna(Loja):
         except Exception:
             return ""
 
-    def _texto_codigo(self, p: Page, plat: str | None, codigo: str) -> str:
+    def _texto_codigo(self, p: Page, oferta: Oferta, codigo: str) -> str:
+        """Texto para a tela/histórico; guarda o código em oferta.extra para os lembretes."""
+        plat = oferta.extra.get("plataforma")
         onde = None
         link = p.locator(LINK_CODIGO)
         if link.count():
             href = link.first.get_attribute("href") or ""
             onde = href if href.startswith("http") else None
         onde = onde or (RESGATE[plat].format(codigo=codigo) if plat in RESGATE else None)
+        oferta.extra["codigo"] = {"codigo": codigo, "ativar_em": onde or ""}
+        if not oferta.extra.get("prazo"):
+            # Jogo já resgatado não mostra mais "Available through"; a página do código diz
+            # "...redeem the unique game code by January 8, 2027".
+            try:
+                m = PRAZO_NO_TEXTO.search(p.inner_text("body", timeout=3000))
+            except Exception:
+                m = None
+            if m and prazo_da_oferta(m.group(1)):
+                oferta.extra["prazo"] = prazo_da_oferta(m.group(1))
         return f"código {plat or 'do jogo'}: {codigo}" + (f" (ative em {onde})" if onde else "")
 
-    def _codigo_guardado(self, p: Page, plat: str | None) -> str:
+    def _codigo_guardado(self, p: Page, oferta: Oferta) -> str:
         """Jogo resgatado antes: o código fica na página 'View details & instructions'."""
+        plat = oferta.extra.get("plataforma")
         codigo = self._codigo(p)
         if not codigo and plat not in ("Amazon Games", "Epic Games"):
             link = p.locator(DETALHES)
@@ -258,13 +291,13 @@ class Luna(Loja):
                 except Exception:
                     pass
                 codigo = self._codigo(p)
-        return self._texto_codigo(p, plat, codigo) if codigo else self._entrega(p)
+        return self._texto_codigo(p, oferta, codigo) if codigo else self._entrega(p)
 
     def _resgatado(self, p: Page, oferta: Oferta) -> Resultado:
         plat = oferta.extra.get("plataforma")
         codigo = self._codigo(p)
         if codigo:
-            return Resultado(oferta, "resgatado", self._texto_codigo(p, plat, codigo))
+            return Resultado(oferta, "resgatado", self._texto_codigo(p, oferta, codigo))
         try:  # o quadro "Sent to your ... library" aparece alguns segundos depois do sucesso
             p.locator(ENTREGA).first.wait_for(timeout=6000)
         except Exception:
@@ -286,7 +319,7 @@ class Luna(Loja):
 
     def diagnosticar(self, oferta: Oferta) -> tuple[bool, str]:
         p = self.pagina
-        self._abrir_oferta(p, oferta.url)
+        self._abrir_oferta(p, oferta)
         if self._concluido(p) or oferta.extra.get("ja_resgatado"):
             return True, f"'{oferta.titulo}' já resgatado"
         botao = self._cta(p)
@@ -296,12 +329,12 @@ class Luna(Loja):
 
     def resgatar(self, oferta: Oferta, status) -> Resultado:
         p = self.pagina
-        self._abrir_oferta(p, oferta.url)
+        self._abrir_oferta(p, oferta)
         plat = oferta.extra.get("plataforma")
 
         if oferta.extra.get("ja_resgatado") or self._concluido(p):
             # Jogo com código: mostra o código de novo para não se perder.
-            return Resultado(oferta, "ja_possui", self._codigo_guardado(p, plat))
+            return Resultado(oferta, "ja_possui", self._codigo_guardado(p, oferta))
 
         cliques = 0
         for _ in range(45):

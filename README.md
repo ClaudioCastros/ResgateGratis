@@ -37,8 +37,15 @@ O aviso aparece com qualquer programa novo sem assinatura paga. Detalhes em [`LE
 - **Execução automática:** atalho minimizado na pasta Inicializar + tarefa diária (`schtasks`, padrão 13:30,
   logo depois da troca semanal da Epic). Nenhum dos dois exige administrador. Se o app mudar de pasta, os
   caminhos são corrigidos sozinhos na próxima execução.
+- **Atualizações:** o app avisa sozinho (1 consulta por dia) e o menu tem **Verificar atualização**, que consulta
+  o GitHub na hora e abre a página de download.
 - **Notificações:** jogos resgatados (e códigos para ativar), captcha da Epic, jogo adulto esperando
   confirmação, conta a vincular na Luna, login expirado, falhas e versão nova.
+- **Códigos de ativação** (Luna → GOG, Legacy etc.): ficam guardados em `codigos.json` com o prazo (lido da
+  página da oferta) e o link de ativação. São lembrados no topo do menu, no fim de cada resgate e por notificação
+  (que abre a página de ativação) até você ativar ou o prazo vencer. Códigos GOG são marcados como ativados
+  sozinhos quando o jogo aparece na sua conta GOG; os outros, no menu (**Códigos para ativar → Já ativei**).
+  O relatório para suporte tira os códigos dos logs. `resgategratis codigos` lista os pendentes.
 - **Conteúdo adulto/erótico:** a Steam informa pelos descritores de conteúdo (ids 3 e 4: sexual
   adulto/frequente; o id 1, que The Witcher 3 e Cyberpunk 2077 têm, não conta). Para as outras lojas o título
   é procurado na Steam e na GOG (tag `NSFW`). Opções: perguntar (padrão), nunca resgatar ou resgatar sem

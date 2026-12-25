@@ -14,7 +14,7 @@ from rich import box
 from rich.panel import Panel
 from rich.table import Table
 
-from . import __version__, atualizacao, historico, inicializacao, notificacao, suporte, ui
+from . import __version__, atualizacao, codigos, historico, inicializacao, notificacao, suporte, ui
 from .config import AVISOS, LOGS, carregar
 from .instancia import JaEmExecucao, Trava
 from .lojas import LOJAS, Loja, Resultado
@@ -126,6 +126,26 @@ def decidir_adulto(titulo: str, motivo: str, cfg: dict, interativo: bool) -> str
     return "recusado"
 
 
+def _completar_prazos(loja: Loja, ofertas: list) -> None:
+    """Código guardado sem prazo (veio da versão 1.2.0): relê a página do código, sem resgatar nada."""
+    sem_prazo = {(c["loja"], c["id"]): c for c in codigos.pendentes() if not c.get("prazo")}
+    for o in ofertas:
+        c = sem_prazo.get((o.loja, o.id))
+        if not c or not o.extra.get("ja_resgatado"):  # só ofertas que a loja confirma como já resgatadas
+            continue
+        try:
+            with ui.etapa(f"Conferindo o prazo do código de {e(o.titulo)}...") as st:
+                loja.resgatar(o, st)
+            cod = o.extra.get("codigo") or {}
+            if o.extra.get("prazo"):
+                codigos.registrar(
+                    c["loja"], c["id"], c["titulo"], c.get("plataforma"),
+                    cod.get("codigo") or c["codigo"], cod.get("ativar_em", ""), o.extra["prazo"],
+                )
+        except Exception:
+            log.exception("falha ao conferir o prazo do código de %s", o.titulo)
+
+
 def _processar_loja(loja: Loja, simular: bool, interativo: bool = False) -> list[Resultado]:
     ui.cabecalho(loja.nome, loja.cor)
     resultados: list[Resultado] = []
@@ -154,6 +174,7 @@ def _processar_loja(loja: Loja, simular: bool, interativo: bool = False) -> list
             pendentes.append(o)
     for titulo, inicio in loja.proximas:
         ui.info(f"[dim]Em breve:[/] {e(titulo)} [dim](a partir de {ui.data_curta(inicio)})[/]")
+    _completar_prazos(loja, [r.oferta for r in resultados if r.status == "anterior"])
     if not pendentes:
         return resultados
 
@@ -192,6 +213,11 @@ def _processar_loja(loja: Loja, simular: bool, interativo: bool = False) -> list
             r = Resultado(o, "falhou", f"{_erro_curto(ex)}" + (f" ({cap})" if cap else ""))
         resultados.append(r)
         historico.registrar(o.loja, o.id, o.titulo, o.url, r.status, r.detalhe)
+        cod = o.extra.get("codigo")
+        if cod and r.status in historico.CONCLUIDOS:
+            codigos.registrar(
+                o.loja, o.id, o.titulo, o.extra.get("plataforma"), cod["codigo"], cod["ativar_em"], o.extra.get("prazo")
+            )
         extra = f"\n       [cyan]{e(r.detalhe)}[/]" if r.detalhe else ""
         if r.status == "resgatado":
             ui.ok(f"[bold green]Resgatado:[/] {e(o.titulo)}{extra}")
@@ -206,15 +232,47 @@ def _processar_loja(loja: Loja, simular: bool, interativo: bool = False) -> list
     return resultados
 
 
+def _conferir_codigos(nav: Navegador, cfg: dict) -> None:
+    """Marca sozinho como ativados os códigos GOG cujo jogo já apareceu na sua conta GOG."""
+    gog = [c for c in codigos.pendentes() if c.get("plataforma") == "GOG"]
+    if not gog:
+        return
+    loja = LOJAS["gog"](nav, cfg)
+    try:
+        with ui.etapa("Conferindo na GOG se você já ativou os códigos..."):
+            ativados = [c for c in gog if loja.possui(c["titulo"])]
+        for c in ativados:
+            codigos.marcar_ativado(c["loja"], c["id"])
+            ui.ok(f"Código de [bold]{e(c['titulo'])}[/] ativado na GOG: lembrete removido")
+    except Exception:
+        log.exception("falha ao conferir códigos na GOG")
+    finally:
+        loja.fechar()
+
+
+def _lembrar_codigos(cfg: dict) -> None:
+    """Notificação enquanto houver código sem ativar. Clicar abre a página de ativação do mais urgente."""
+    lista = codigos.pendentes()
+    if not lista:
+        return
+    c = lista[0]
+    dias = codigos.dias_restantes(c)
+    outros = f" e mais {len(lista) - 1}" if len(lista) > 1 else ""
+    notificacao.enviar(
+        f"🔑 {len(lista)} código(s) para ativar",
+        f"{c['titulo']} ({c.get('plataforma') or 'outra loja'}): {codigos.prazo_texto(c)}{outros}. "
+        "Clique para ativar ou abra o app em 'Códigos para ativar'.",
+        cfg,
+        url=c.get("ativar_em") or "",
+        importante=dias is not None and dias <= 3,
+    )
+
+
 def _notificar_resultado(resultados: list[Resultado], lojas_com_erro: list[str], nova: dict | None, cfg: dict) -> None:
     novos = [r.oferta.titulo for r in resultados if r.status == "resgatado"]
     if novos:
-        codigos = any("código" in r.detalhe for r in resultados if r.status == "resgatado")
-        notificacao.enviar(
-            f"🎮 {len(novos)} jogo(s) resgatado(s)!",
-            ", ".join(novos) + (". Há código para ativar: veja no app (Histórico)." if codigos else ""),
-            cfg,
-        )
+        notificacao.enviar(f"🎮 {len(novos)} jogo(s) resgatado(s)!", ", ".join(novos), cfg)
+    _lembrar_codigos(cfg)
     adultos = [r.oferta.titulo for r in resultados if r.status == "aguarda_confirmacao"]
     if adultos:
         notificacao.enviar(
@@ -298,12 +356,14 @@ def cmd_resgatar(args, cfg) -> int:
                 ui.erro(f"Erro ao verificar a {loja.nome}: {e(_erro_curto(ex))}")
             finally:
                 loja.fechar()
+        _conferir_codigos(nav, cfg)
     finally:
         if nav.aberto:
             with ui.etapa("Fechando navegador..."):
                 nav.fechar()
 
     ui.resumo(resultados, time.time() - inicio)
+    ui.painel_codigos(codigos.pendentes())
     nova = atualizacao.verificar(cfg)
     if nova:
         ui.aviso(f"Nova versão disponível: [bold]{nova['versao']}[/]. Baixe em {nova['url']}")
@@ -406,6 +466,14 @@ def cmd_login(args, cfg) -> int:
     return cmd_status(argparse.Namespace(lojas=",".join(chaves)), cfg)
 
 
+def cmd_codigos(args, cfg) -> int:
+    lista = codigos.pendentes()
+    if not lista:
+        ui.ok("Nenhum código esperando ativação.")
+    ui.painel_codigos(lista)
+    return 0
+
+
 def cmd_historico(args, cfg) -> int:
     registros = historico.carregar()
     if not registros:
@@ -506,6 +574,8 @@ def _parser() -> argparse.ArgumentParser:
     p = sub.add_parser("status", help="mostra em quais lojas você está conectado")
     p.add_argument("--lojas")
 
+    sub.add_parser("codigos", help="códigos de ativação pendentes (prazo e onde ativar)")
+
     p = sub.add_parser("historico", help="lista os jogos já resgatados")
     p.add_argument("--ultimos", type=int, default=50)
 
@@ -525,12 +595,13 @@ COMANDOS = {
     "login": cmd_login,
     "status": cmd_status,
     "historico": cmd_historico,
+    "codigos": cmd_codigos,
     "instalar": cmd_instalar,
     "desinstalar": cmd_desinstalar,
     "relatorio": cmd_relatorio,
     "diagnostico": cmd_diagnostico,
 }
-SEM_TRAVA = {"historico", "relatorio"}
+SEM_TRAVA = {"historico", "relatorio", "codigos"}
 
 
 def main(argv: list[str] | None = None) -> int:

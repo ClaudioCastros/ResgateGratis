@@ -146,6 +146,53 @@ def data_curta(d: datetime | None) -> str:
     return d.astimezone().strftime("%d/%m %H:%M") if d else ""
 
 
+def _urgente(c: dict) -> bool:
+    from . import codigos
+
+    dias = codigos.dias_restantes(c)
+    return dias is not None and dias <= 3
+
+
+def linha_codigo(c: dict) -> str:
+    """Uma linha: para o topo do menu."""
+    from . import codigos
+
+    cor = "bold red" if _urgente(c) else "yellow"
+    return (
+        f"🔑 [bold]{e(c['titulo'])}[/] [dim]({e(c.get('plataforma') or 'outra loja')})[/]: "
+        f"código [bold cyan]{e(c['codigo'])}[/] · [{cor}]{e(codigos.prazo_texto(c))}[/]"
+    )
+
+
+def painel_codigos(lista: list[dict]) -> None:
+    """Quadro com tudo o que é preciso para ativar cada código: código, prazo e onde."""
+    if not lista:
+        return
+    from . import codigos
+
+    blocos = []
+    for c in lista:
+        cor = "bold red" if _urgente(c) else "yellow"
+        onde = c.get("ativar_em") or f"na loja {c.get('plataforma') or 'indicada'}"
+        blocos.append(
+            f"[bold]{e(c['titulo'])}[/] [dim]· {e(c.get('plataforma') or 'outra loja')} · obtido na "
+            f"{e(c['loja'].upper())}[/]\n"
+            f"   Código:   [bold cyan]{e(c['codigo'])}[/]\n"
+            f"   Prazo:    [{cor}]{e(codigos.prazo_texto(c))}[/]\n"
+            f"   Ative em: {e(onde)}"
+        )
+    console.print(
+        Panel(
+            "\n\n".join(blocos),
+            title=f"[bold]🔑 Código(s) para ativar ({len(lista)})[/]",
+            subtitle="[dim]o lembrete some quando você ativar · menu → Códigos para ativar[/]",
+            border_style="red" if any(_urgente(c) for c in lista) else "yellow",
+            box=box.ROUNDED,
+            padding=(1, 2),
+        )
+    )
+
+
 def resumo(resultados: list, segundos: float) -> None:
     console.print()
     if resultados:

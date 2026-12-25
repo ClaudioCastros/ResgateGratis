@@ -8,7 +8,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-from . import __version__
+from . import __version__, codigos
 from .config import ARQUIVO_USUARIO, CAPTURAS, CONGELADO, LOGS
 
 
@@ -38,7 +38,9 @@ def gerar() -> Path:
         if ARQUIVO_USUARIO.exists():
             z.write(ARQUIVO_USUARIO, "config.json")
         for arq in _recentes(LOGS, "*.log", 15):
-            z.write(arq, f"logs/{arq.name}")
+            # Os logs mostram os códigos de ativação (ex.: GOG): eles não saem deste PC.
+            texto = arq.read_text(encoding="utf-8", errors="replace")
+            z.writestr(f"logs/{arq.name}", codigos.ocultar(texto))
         for arq in _recentes(CAPTURAS, "*.png", 10):
             z.write(arq, f"capturas/{arq.name}")
         # Nunca inclui o perfil do navegador (sessões/cookies).

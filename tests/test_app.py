@@ -95,3 +95,72 @@ def test_decidir_conteudo_adulto(monkeypatch, cfg):
     assert cli.decidir_adulto("J", "m", cfg, interativo=True) == "adulto_pulado"
     cfg["conteudo_adulto"] = "resgatar"
     assert cli.decidir_adulto("J", "m", cfg, interativo=False) == "resgatar"
+
+
+# ------------------------------------------------------------ códigos de ativação
+from datetime import date  # noqa: E402
+
+from resgategratis import codigos  # noqa: E402
+from resgategratis.lojas import luna  # noqa: E402
+
+
+def test_codigo_fica_pendente_ate_ativar():
+    hoje = date(2026, 12, 25)
+    codigos.registrar("luna", "a", "WarBreeds", "GOG", "ABC123", "https://www.gog.com/redeem/ABC123", "2027-01-08")
+    codigos.registrar("luna", "b", "Sem Prazo", "Legacy Games", "ZZZ999")
+    codigos.registrar("luna", "c", "Urgente", "GOG", "URG111", "", "2026-12-26")
+    assert [c["titulo"] for c in codigos.pendentes(hoje)] == ["Urgente", "WarBreeds", "Sem Prazo"]
+    assert codigos.prazo_texto(codigos.pendentes(hoje)[0], hoje) == "vence amanhã (26/12/2026)"
+    assert codigos.prazo_texto(codigos.pendentes(hoje)[1], hoje) == "até 08/01/2027 (faltam 14 dias)"
+
+    codigos.marcar_ativado("luna", "a")
+    codigos.registrar("luna", "a", "WarBreeds", "GOG", "ABC123")  # registrar de novo não "desativa"
+    assert "WarBreeds" not in [c["titulo"] for c in codigos.pendentes(hoje)]
+    assert codigos.situacao(codigos.carregar()[0]) == "ativado"
+
+
+def test_codigo_vencido_sai_do_lembrete():
+    codigos.registrar("luna", "a", "Velho", "GOG", "OLD000", "", "2026-12-01")
+    assert codigos.pendentes(date(2026, 12, 25)) == []
+    assert codigos.situacao(codigos.carregar()[0], date(2026, 12, 25)) == "expirado"
+
+
+def test_codigos_importados_do_historico_da_versao_1_2_0():
+    historico.registrar(
+        "luna", "x", "WarBreeds", "u", "resgatado", "código GOG: ABC123 (ative em https://www.gog.com/redeem/ABC123)"
+    )
+    historico.registrar("luna", "y", "Arcadia", "u", "resgatado", "Sent to your Amazon Games library")
+    lista = codigos.carregar()
+    assert [(c["titulo"], c["codigo"], c["ativar_em"]) for c in lista] == [
+        ("WarBreeds", "ABC123", "https://www.gog.com/redeem/ABC123")
+    ]
+
+
+def test_relatorio_nao_leva_codigos():
+    codigos.registrar("luna", "a", "WarBreeds", "GOG", "ABC123")
+    assert codigos.ocultar("Resgatado: WarBreeds código GOG: ABC123") == (
+        "Resgatado: WarBreeds código GOG: [código omitido]"
+    )
+
+
+def test_prazo_da_oferta_luna():
+    assert luna.prazo_da_oferta("Jan 8, 2027") == "2027-01-08"
+    assert luna.prazo_da_oferta("December 28, 2026") == "2026-12-28"
+    assert luna.prazo_da_oferta("em breve") is None
+
+
+def test_consultar_atualizacao(monkeypatch, dados_temporarios):
+    import io
+
+    monkeypatch.setattr(atualizacao, "CACHE", dados_temporarios / "atualizacao.json")
+    resposta = {"tag_name": "v9.0.0", "html_url": "https://exemplo/rel", "published_at": "2027-01-02T10:00:00Z"}
+    monkeypatch.setattr(
+        atualizacao.urllib.request, "urlopen", lambda req, timeout: io.BytesIO(json.dumps(resposta).encode())
+    )
+    assert atualizacao.consultar() == {"versao": "9.0.0", "url": "https://exemplo/rel", "nova": True, "data": "2027-01-02"}
+    # o aviso automático reaproveita a mesma consulta
+    assert atualizacao.verificar({"atualizacao": {"verificar": True}}, forcar=True) == {
+        "versao": "9.0.0", "url": "https://exemplo/rel"
+    }
+    resposta["tag_name"] = "v0.0.1"
+    assert atualizacao.consultar()["nova"] is False

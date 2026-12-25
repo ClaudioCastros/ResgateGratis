@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import urllib.parse
 
 from playwright.sync_api import Page
 
@@ -67,6 +68,24 @@ class Gog(Loja):
             return False, None
         dados = r.json()
         return bool(dados.get("isLoggedIn")), dados.get("username")
+
+    def possui(self, titulo: str) -> bool | None:
+        """O jogo já está na sua conta GOG? None se não der para saber (sem login, sem rede...)."""
+        from . import adulto  # normalização de títulos
+        from .base import http_get
+
+        r = self.nav.contexto.request.get("https://www.gog.com/user/data/games")
+        if not r.ok:
+            return None
+        donos = set((r.json() or {}).get("owned") or [])
+        if not donos:  # sem login a GOG devolve lista vazia
+            return None
+        alvo = adulto.variantes(titulo)
+        dados = http_get(adulto.GOG_BUSCA.format(termo=urllib.parse.quote(titulo)))
+        ids = [int(p["id"]) for p in dados.get("products") or [] if adulto.normalizar(p.get("title", "")) in alvo]
+        if not ids:
+            return None
+        return any(i in donos for i in ids)
 
     def sessao_ativa(self) -> bool:
         try:

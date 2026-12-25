@@ -31,6 +31,33 @@ def mais_nova(remota: str, local: str = __version__) -> bool:
     return _numeros(remota) > _numeros(local)
 
 
+def consultar() -> dict:
+    """Consulta o GitHub agora (sem cache). Retorna {'versao', 'url', 'nova', 'data'}.
+
+    Levanta exceção se não conseguir (sem internet, GitHub fora, repositório não configurado).
+    """
+    repo = dono_repo()
+    if not repo:
+        raise RuntimeError("repositório de atualizações não configurado")
+    req = urllib.request.Request(
+        f"https://api.github.com/repos/{repo}/releases/latest",
+        headers={"User-Agent": f"ResgateGratis/{__version__}", "Accept": "application/vnd.github+json"},
+    )
+    with urllib.request.urlopen(req, timeout=8) as r:
+        dados = json.load(r)
+    cache = {"verificado": time.time(), "versao": dados["tag_name"], "url": dados["html_url"]}
+    try:
+        CACHE.write_text(json.dumps(cache), encoding="utf-8")
+    except OSError:
+        pass
+    return {
+        "versao": dados["tag_name"].lstrip("vV"),
+        "url": dados["html_url"],
+        "nova": mais_nova(dados["tag_name"]),
+        "data": (dados.get("published_at") or "")[:10],
+    }
+
+
 def verificar(cfg: dict, forcar: bool = False) -> dict | None:
     """Retorna {'versao', 'url'} se houver versão mais nova que a instalada; senão None."""
     repo = dono_repo()
@@ -43,14 +70,8 @@ def verificar(cfg: dict, forcar: bool = False) -> dict | None:
 
     if forcar or time.time() - cache.get("verificado", 0) > INTERVALO:
         try:
-            req = urllib.request.Request(
-                f"https://api.github.com/repos/{repo}/releases/latest",
-                headers={"User-Agent": f"ResgateGratis/{__version__}", "Accept": "application/vnd.github+json"},
-            )
-            with urllib.request.urlopen(req, timeout=8) as r:
-                dados = json.load(r)
-            cache = {"verificado": time.time(), "versao": dados["tag_name"], "url": dados["html_url"]}
-            CACHE.write_text(json.dumps(cache), encoding="utf-8")
+            r = consultar()
+            cache = {"versao": r["versao"], "url": r["url"]}
         except Exception:
             return None  # sem internet ou GitHub fora: tenta de novo outro dia
 
