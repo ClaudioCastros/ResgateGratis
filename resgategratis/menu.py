@@ -78,6 +78,25 @@ def _lojas(cfg: dict) -> None:
         _salvar(cfg)
 
 
+def _conteudo_adulto(cfg: dict) -> None:
+    console.clear()
+    modos = list(config.MODOS_ADULTO.items())
+    _opcoes(
+        [(str(i), texto + ("  [green]◀ atual[/]" if chave == cfg["conteudo_adulto"] else ""))
+         for i, (chave, texto) in enumerate(modos, 1)] + [("0", "Voltar")],
+        "Jogos com conteúdo adulto/erótico",
+    )
+    ui.info(
+        "[dim]A classificação vem da Steam e da GOG (só jogos eróticos; violência ou\n"
+        "    uma cena de nudez, como em The Witcher 3, não contam).\n"
+        "    Rodando sozinho, 'Perguntar' deixa o jogo esperando e avisa por notificação.\n"
+        "    'Resgatar sem perguntar' também resgata os que você recusou antes.[/]"
+    )
+    escolha = Pergunta.ask("Opção", choices=[str(i) for i in range(len(modos) + 1)], show_choices=False)
+    if escolha != "0":
+        cfg["conteudo_adulto"] = modos[int(escolha) - 1][0]
+
+
 def _horario(cfg: dict) -> None:
     ag = cfg["agendamento"]
     if not Confirma.ask("Verificar também todo dia num horário fixo?", default=ag["diario"]):
@@ -112,11 +131,12 @@ def _configuracoes(cfg: dict) -> None:
                 ("4", f"Notificações do Windows: {_sim(cfg['notificacoes'])}"),
                 ("5", f"Mostrar o navegador trabalhando: {_sim(not cfg['navegador']['oculto'])}"),
                 ("6", f"Avisar quando houver versão nova: {_sim(cfg['atualizacao']['verificar'])}"),
+                ("7", f"Jogos com conteúdo adulto/erótico: [bold]{config.MODOS_ADULTO[cfg['conteudo_adulto']]}[/]"),
                 ("0", "Voltar"),
             ],
             "Configurações",
         )
-        escolha = Pergunta.ask("Opção", choices=[str(i) for i in range(7)], show_choices=False)
+        escolha = Pergunta.ask("Opção", choices=[str(i) for i in range(8)], show_choices=False)
         if escolha == "0":
             return
         if escolha == "1":
@@ -131,10 +151,43 @@ def _configuracoes(cfg: dict) -> None:
             cfg["navegador"]["oculto"] = not cfg["navegador"]["oculto"]
         elif escolha == "6":
             cfg["atualizacao"]["verificar"] = not cfg["atualizacao"]["verificar"]
+        elif escolha == "7":
+            _conteudo_adulto(cfg)
         _salvar(cfg)
 
 
 # ---------------------------------------------------------------------- menu
+def _entrar(cfg: dict) -> None:
+    """Login em todas as lojas ativas ou numa loja específica, mesmo desligada (ex.: Amazon Luna)."""
+    console.clear()
+    lojas = list(LOJAS.items())
+    itens = [("1", "Todas as lojas ativas")]
+    for i, (chave, loja) in enumerate(lojas, 2):
+        if chave in cfg["lojas"]:
+            situacao = "[green]ativa[/]"
+        else:
+            situacao = "[dim]desligada" + (f" · {loja.requisito}" if loja.requisito else "") + "[/]"
+        itens.append((str(i), f"{loja.nome:<12} {situacao}"))
+    _opcoes(itens + [("0", "Voltar")], "Entrar em qual loja?")
+    escolha = Pergunta.ask("Opção", choices=[str(i) for i in range(len(lojas) + 2)], show_choices=False)
+    if escolha == "0":
+        return
+    chaves = list(cfg["lojas"]) if escolha == "1" else [lojas[int(escolha) - 2][0]]
+
+    def acao() -> None:
+        console.clear()
+        cli.cmd_login(argparse.Namespace(lojas=chaves), cfg)
+        for chave in chaves:
+            if chave not in cfg["lojas"] and Confirma.ask(
+                f"\nAtivar a [bold]{LOJAS[chave].nome}[/] nos resgates (inclusive nos automáticos)?", default=True
+            ):
+                cfg["lojas"] = [c for c in LOJAS if c in cfg["lojas"] or c == chave]
+                _salvar(cfg)
+                ui.ok(f"{LOJAS[chave].nome} ativada.")
+
+    _rodar(acao)
+
+
 def _alternar_inicializacao(cfg: dict) -> None:
     if inicializacao.ativo():
         cli.cmd_desinstalar(None, cfg)
@@ -177,7 +230,7 @@ def executar(cfg: dict) -> int:
         if escolha == "1":
             _rodar(cli.cmd_resgatar, resgatar, cfg)
         elif escolha == "2":
-            _rodar(cli.cmd_login, argparse.Namespace(lojas=[]), cfg)
+            _entrar(cfg)
         elif escolha == "3":
             _rodar(cli.cmd_status, argparse.Namespace(lojas=None), cfg)
         elif escolha == "4":

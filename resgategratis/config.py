@@ -34,11 +34,20 @@ CAPTURAS = DADOS / "capturas"
 ARQUIVO_USUARIO = DADOS / "config.json"
 ARQUIVO_DEV = PROJETO / "config.toml"
 
+# O que fazer com jogos de temática adulta/erótica.
+MODOS_ADULTO = {
+    "perguntar": "Perguntar antes de resgatar",
+    "pular": "Nunca resgatar",
+    "resgatar": "Resgatar sem perguntar",
+}
+
 PADRAO: dict = {
+    # A Amazon Luna fica de fora por padrão: precisa de Amazon Prime (o assistente pergunta).
     "lojas": ["steam", "epic", "gog"],
     "pais": "BR",
     "navegador": {"canal": "msedge", "oculto": True},
     "steam": {"incluir_dlc": True},
+    "conteudo_adulto": "perguntar",
     "notificacoes": True,
     "agendamento": {"diario": True, "horario": "13:30"},
     "inicializacao": {"fechar_apos": 15, "aguardar_internet": 180},
@@ -67,6 +76,8 @@ def _validar(cfg: dict) -> dict:
         AVISOS.append("Lista de lojas inválida na configuração; usando todas.")
         lojas = list(PADRAO["lojas"])
     cfg["lojas"] = lojas
+    if cfg.get("conteudo_adulto") not in MODOS_ADULTO:
+        cfg["conteudo_adulto"] = PADRAO["conteudo_adulto"]
     h = str(cfg["agendamento"].get("horario", ""))
     try:
         hh, mm = (int(x) for x in h.split(":"))

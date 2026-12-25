@@ -2,8 +2,13 @@
 # As escolhas feitas pelo menu "Configurações" ficam em dados/config.json e têm prioridade
 # sobre este arquivo. Para voltar a usar só este arquivo, apague dados/config.json.
 
-# Lojas verificadas, nesta ordem: "steam", "epic", "gog"
+# Lojas verificadas, nesta ordem: "steam", "epic", "gog", "luna" (Amazon Luna, precisa de Prime)
 lojas = ["steam", "epic", "gog"]
+
+# Jogos de temática adulta/erótica: "perguntar" (pede confirmação), "pular" (nunca resgata)
+# ou "resgatar" (resgata sem perguntar). Rodando sozinho, "perguntar" deixa o jogo esperando
+# e avisa por notificação para você confirmar no app.
+conteudo_adulto = "perguntar"
 
 # País usado para consultar as promoções (código de 2 letras)
 pais = "BR"

@@ -31,7 +31,9 @@ class Oferta:
 @dataclass
 class Resultado:
     oferta: Oferta
-    status: str  # resgatado | ja_possui | anterior | sem_login | falhou | simulacao
+    # resgatado | ja_possui | anterior | sem_login | requer_base | requer_vinculo | falhou | simulacao
+    # | recusado | adulto_pulado | aguarda_confirmacao (conteúdo adulto)
+    status: str
     detalhe: str = ""
 
 
@@ -49,6 +51,7 @@ class Loja:
     nome = ""
     cor = "white"
     url_login = ""
+    requisito = ""  # ex.: "precisa de Amazon Prime" (mostrado ao escolher as lojas)
 
     def __init__(self, nav: Navegador, cfg: dict):
         self.nav = nav
@@ -72,6 +75,16 @@ class Loja:
 
     def verificar_login(self) -> tuple[bool, str | None]:
         raise NotImplementedError
+
+    def abrir_login(self, page: Page) -> None:
+        """Leva a aba até a tela de login da loja (usado pelo login guiado)."""
+        page.goto(self.url_login, wait_until="domcontentloaded")
+
+    def conteudo_adulto(self, oferta: Oferta) -> str | None:
+        """Motivo se a oferta parece ter conteúdo adulto/erótico; None se não."""
+        from . import adulto
+
+        return adulto.verificar(oferta.titulo)
 
     # Cookies que só existem com sessão ativa (usados por sessao_ativa).
     cookies_url = ""

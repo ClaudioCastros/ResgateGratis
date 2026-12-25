@@ -52,9 +52,17 @@ ROTULOS = {
     "anterior": "[dim]↺ Resgatado anteriormente[/]",
     "sem_login": "[yellow]⚠ Precisa de login[/]",
     "requer_base": "[dim yellow]⊘ DLC: falta o jogo base[/]",
+    "requer_vinculo": "[yellow]⚠ Vincule a conta da loja[/]",
+    "recusado": "[dim]⊘ Recusado (conteúdo adulto)[/]",
+    "adulto_pulado": "[dim]⊘ Pulado (conteúdo adulto)[/]",
+    "aguarda_confirmacao": "[yellow]? Conteúdo adulto: confirme no app[/]",
     "falhou": "[bold red]✖ Falhou[/]",
     "simulacao": "[cyan]◌ Disponível (simulação)[/]",
 }
+
+
+# Situações que precisam de uma ação sua.
+PENDENCIAS = ("falhou", "sem_login", "requer_vinculo", "aguarda_confirmacao")
 
 
 def e(texto: str) -> str:
@@ -74,7 +82,7 @@ def banner(subtitulo: str) -> None:
 
     rodape = Align.center(
         Text.assemble(
-            ("jogos grátis da Steam, Epic e GOG no automático · ", "dim"),
+            ("jogos grátis da Steam, Epic, GOG e Amazon Luna no automático · ", "dim"),
             (f"v{__version__}", "dim"),
             (f" · {subtitulo}" if subtitulo else "", "dim italic"),
         )
@@ -152,14 +160,18 @@ def resumo(resultados: list, segundos: float) -> None:
     novos = [r for r in resultados if r.status == "resgatado"]
     if novos:
         corpo = Text.from_markup(
-            "\n".join(f"[bold green]✔[/] {e(r.oferta.titulo)} [dim]({r.oferta.loja.upper()})[/]" for r in novos)
+            "\n".join(
+                f"[bold green]✔[/] {e(r.oferta.titulo)} [dim]({r.oferta.loja.upper()})[/]"
+                + (f"\n   [cyan]{e(r.detalhe)}[/]" if r.detalhe else "")
+                for r in novos
+            )
         )
         titulo, borda = "🎮 Jogos resgatados na sua conta", "green"
     else:
         corpo = Text("Nenhum jogo novo para resgatar agora. Tudo em dia!", style="dim")
         titulo, borda = "Jogos resgatados na sua conta", "#7a7dff"
 
-    pendencias = [r for r in resultados if r.status in ("falhou", "sem_login")]
+    pendencias = [r for r in resultados if r.status in PENDENCIAS]
     if pendencias:
         corpo.append("\n\n")
         corpo.append(f"{len(pendencias)} item(ns) precisam da sua atenção (veja acima).", style="yellow")

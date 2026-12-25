@@ -19,7 +19,7 @@ from .config import AVISOS, LOGS, carregar
 from .instancia import JaEmExecucao, Trava
 from .lojas import LOJAS, Loja, Resultado
 from .navegador import Navegador, NavegadorAusente, PerfilEmUso
-from .ui import console, e
+from .ui import Confirma, console, e
 
 log = logging.getLogger("resgategratis")
 
@@ -45,7 +45,7 @@ def _lojas(cfg: dict, filtro: str | None) -> list[str]:
 
 
 def _online() -> bool:
-    for host in ("store.steampowered.com", "store.epicgames.com", "www.gog.com"):
+    for host in ("store.steampowered.com", "store.epicgames.com", "www.gog.com", "luna.amazon.com"):
         try:
             socket.create_connection((host, 443), timeout=4).close()
             return True
@@ -100,7 +100,33 @@ def pausar(msg: str = "Pressione qualquer tecla para continuar...") -> None:
 
 
 # ---------------------------------------------------------------- resgatar
-def _processar_loja(loja: Loja, simular: bool) -> list[Resultado]:
+def _classificar(loja: Loja, oferta) -> str | None:
+    """Motivo se o jogo parece ter conteúdo adulto/erótico. Erro na consulta conta como 'não'."""
+    try:
+        with ui.etapa(f"Conferindo a classificação de {e(oferta.titulo)}..."):
+            return loja.conteudo_adulto(oferta)
+    except Exception:
+        log.exception("falha ao classificar %s", oferta.titulo)
+        return None
+
+
+def decidir_adulto(titulo: str, motivo: str, cfg: dict, interativo: bool) -> str:
+    """'resgatar', 'recusado' (você disse não), 'adulto_pulado' (configuração) ou
+    'aguarda_confirmacao' (rodando sozinho: ninguém para responder agora)."""
+    modo = cfg["conteudo_adulto"]
+    if modo == "resgatar":
+        return "resgatar"
+    if modo == "pular":
+        return "adulto_pulado"
+    if not interativo:
+        return "aguarda_confirmacao"
+    ui.aviso(f"[bold]{e(titulo)}[/] parece ter [bold]conteúdo adulto/erótico[/] [dim]({e(motivo)})[/]")
+    if Confirma.ask("    Resgatar mesmo assim?", default=False):
+        return "resgatar"
+    return "recusado"
+
+
+def _processar_loja(loja: Loja, simular: bool, interativo: bool = False) -> list[Resultado]:
     ui.cabecalho(loja.nome, loja.cor)
     resultados: list[Resultado] = []
 
@@ -116,9 +142,13 @@ def _processar_loja(loja: Loja, simular: bool) -> list[Resultado]:
         prazo = f" [dim](até {ui.data_curta(o.termina)})[/]" if o.termina else ""
         if o.extra.get("jogo_base"):
             prazo += f" [dim]· DLC de {e(o.extra['jogo_base'][1])}[/]"
-        if historico.ja_concluido(o.loja, o.id):
+        anterior = historico.anterior(o.loja, o.id)
+        if anterior in historico.CONCLUIDOS:
             ui.item(f"{e(o.titulo)}{prazo} [dim]· já resgatado antes[/]")
             resultados.append(Resultado(o, "anterior"))
+        elif anterior == "recusado" and loja.cfg["conteudo_adulto"] != "resgatar":
+            ui.item(f"{e(o.titulo)}{prazo} [dim]· recusado antes (conteúdo adulto)[/]")
+            resultados.append(Resultado(o, "recusado"))
         else:
             ui.item(f"[bold]{e(o.titulo)}[/]{prazo}")
             pendentes.append(o)
@@ -135,10 +165,24 @@ def _processar_loja(loja: Loja, simular: bool) -> list[Resultado]:
     ui.ok(f"Conectado{f' como [bold]{e(usuario)}[/]' if usuario else ''}")
 
     for o in pendentes:
+        motivo = _classificar(loja, o)
         if simular:
             resultados.append(Resultado(o, "simulacao"))
-            ui.info(f"{e(o.titulo)}: [cyan]seria resgatado[/] [dim](modo simulação)[/]")
+            aviso = f" [yellow]· conteúdo adulto ({e(motivo)})[/]" if motivo else ""
+            ui.info(f"{e(o.titulo)}: [cyan]seria resgatado[/] [dim](modo simulação)[/]{aviso}")
             continue
+        if motivo:
+            decisao = decidir_adulto(o.titulo, motivo, loja.cfg, interativo)
+            if decisao != "resgatar":
+                resultados.append(Resultado(o, decisao, motivo))
+                historico.registrar(o.loja, o.id, o.titulo, o.url, decisao, motivo)
+                if decisao == "recusado":
+                    ui.info(f"{e(o.titulo)}: [dim]não será resgatado (não pergunto de novo)[/]")
+                elif decisao == "adulto_pulado":
+                    ui.info(f"{e(o.titulo)}: [dim]pulado, conteúdo adulto ({e(motivo)})[/]")
+                else:
+                    ui.aviso(f"{e(o.titulo)}: conteúdo adulto ({e(motivo)}). Confirme abrindo o app.")
+                continue
         try:
             with ui.etapa(f"Resgatando {e(o.titulo)}...") as st:
                 r = loja.resgatar(o, st)
@@ -147,13 +191,16 @@ def _processar_loja(loja: Loja, simular: bool) -> list[Resultado]:
             cap = loja.captura("erro")
             r = Resultado(o, "falhou", f"{_erro_curto(ex)}" + (f" ({cap})" if cap else ""))
         resultados.append(r)
-        historico.registrar(o.loja, o.id, o.titulo, o.url, r.status)
+        historico.registrar(o.loja, o.id, o.titulo, o.url, r.status, r.detalhe)
+        extra = f"\n       [cyan]{e(r.detalhe)}[/]" if r.detalhe else ""
         if r.status == "resgatado":
-            ui.ok(f"[bold green]Resgatado:[/] {e(o.titulo)}")
+            ui.ok(f"[bold green]Resgatado:[/] {e(o.titulo)}{extra}")
         elif r.status == "ja_possui":
-            ui.info(f"{e(o.titulo)}: já estava na sua biblioteca")
+            ui.info(f"{e(o.titulo)}: já estava na sua biblioteca{extra}")
         elif r.status == "requer_base":
             ui.info(f"{e(o.titulo)}: [yellow]pulado[/], {e(r.detalhe)}")
+        elif r.status == "requer_vinculo":
+            ui.aviso(f"{e(o.titulo)}: {e(r.detalhe)}")
         else:
             ui.erro(f"{e(o.titulo)}: {e(r.detalhe)}")
     return resultados
@@ -162,7 +209,28 @@ def _processar_loja(loja: Loja, simular: bool) -> list[Resultado]:
 def _notificar_resultado(resultados: list[Resultado], lojas_com_erro: list[str], nova: dict | None, cfg: dict) -> None:
     novos = [r.oferta.titulo for r in resultados if r.status == "resgatado"]
     if novos:
-        notificacao.enviar(f"🎮 {len(novos)} jogo(s) resgatado(s)!", ", ".join(novos), cfg)
+        codigos = any("código" in r.detalhe for r in resultados if r.status == "resgatado")
+        notificacao.enviar(
+            f"🎮 {len(novos)} jogo(s) resgatado(s)!",
+            ", ".join(novos) + (". Há código para ativar: veja no app (Histórico)." if codigos else ""),
+            cfg,
+        )
+    adultos = [r.oferta.titulo for r in resultados if r.status == "aguarda_confirmacao"]
+    if adultos:
+        notificacao.enviar(
+            "Jogo com conteúdo adulto esperando você",
+            f"{', '.join(adultos)}. Abra o Resgate Grátis e escolha 'Resgatar jogos agora' para decidir.",
+            cfg,
+            importante=True,
+        )
+    vincular = [r.oferta.titulo for r in resultados if r.status == "requer_vinculo"]
+    if vincular:
+        notificacao.enviar(
+            "Amazon Luna: vincule sua conta",
+            f"{', '.join(vincular)}: abra o app para ver como vincular a conta da loja (só uma vez).",
+            cfg,
+            importante=True,
+        )
     sem_login = sorted({LOJAS[r.oferta.loja].nome for r in resultados if r.status == "sem_login"})
     falhas = [r.oferta.titulo for r in resultados if r.status == "falhou"] + lojas_com_erro
     if sem_login:
@@ -212,6 +280,8 @@ def cmd_resgatar(args, cfg) -> int:
             _salvar_log()
         return 2
 
+    # Rodando sozinho não há quem responda perguntas (ex.: confirmar jogo de conteúdo adulto).
+    interativo = not discreto and bool(sys.stdin) and sys.stdin.isatty()
     nav = Navegador(cfg, visivel=args.mostrar)
     resultados: list[Resultado] = []
     lojas_com_erro: list[str] = []
@@ -219,7 +289,7 @@ def cmd_resgatar(args, cfg) -> int:
         for chave in _lojas(cfg, args.lojas):
             loja = LOJAS[chave](nav, cfg)
             try:
-                resultados += _processar_loja(loja, args.simular)
+                resultados += _processar_loja(loja, args.simular, interativo)
             except (PerfilEmUso, NavegadorAusente):
                 raise
             except Exception as ex:
@@ -242,7 +312,7 @@ def cmd_resgatar(args, cfg) -> int:
     if discreto:
         _notificar_resultado(resultados, lojas_com_erro, nova, cfg)
         _contagem(cfg["inicializacao"]["fechar_apos"])
-    precisa_atencao = bool(lojas_com_erro) or any(r.status in ("falhou", "sem_login") for r in resultados)
+    precisa_atencao = bool(lojas_com_erro) or any(r.status in ui.PENDENCIAS for r in resultados)
     return 1 if precisa_atencao else 0
 
 
@@ -301,8 +371,8 @@ def login_guiado(cfg: dict, chaves: list[str]) -> None:
                 ui.ok("Você já está conectado")
                 continue
             pagina = loja.pagina
-            pagina.goto(loja.url_login, wait_until="domcontentloaded")
             nav.mostrar(pagina)
+            loja.abrir_login(pagina)
             resultado = "pulou"
             with ui.etapa(f"Entre na sua conta {loja.nome} na janela do navegador... [dim](ENTER para pular)[/]"):
                 while True:
@@ -348,7 +418,8 @@ def cmd_historico(args, cfg) -> int:
     tabela.add_column("Situação")
     for r in registros[-args.ultimos:]:
         data = datetime.fromisoformat(r["data"]).strftime("%d/%m/%Y %H:%M")
-        tabela.add_row(data, r["loja"].upper(), e(r["titulo"]), ui.ROTULOS.get(r["status"], r["status"]))
+        jogo = e(r["titulo"]) + (f"\n[cyan]{e(r['detalhe'])}[/]" if r.get("detalhe") else "")
+        tabela.add_row(data, r["loja"].upper(), jogo, ui.ROTULOS.get(r["status"], r["status"]))
     console.print(tabela)
     return 0
 
@@ -418,19 +489,19 @@ def cmd_diagnostico(args, cfg) -> int:
 # ---------------------------------------------------------------- main
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="resgategratis", description="Resgata jogos grátis da Steam, Epic Games e GOG."
+        prog="resgategratis", description="Resgata jogos grátis da Steam, Epic Games, GOG e Amazon Luna."
     )
     parser.add_argument("--version", action="version", version=f"Resgate Grátis {__version__}")
     sub = parser.add_subparsers(dest="comando")
 
     p = sub.add_parser("resgatar", help="verifica as lojas e resgata os jogos grátis")
-    p.add_argument("--lojas", help="ex.: steam,epic (padrão: as ativadas nas configurações)")
+    p.add_argument("--lojas", help="ex.: steam,epic,luna (padrão: as ativadas nas configurações)")
     p.add_argument("--simular", action="store_true", help="só mostra o que seria resgatado")
     p.add_argument("--mostrar", action="store_true", help="mostra a janela do navegador trabalhando")
     p.add_argument("--inicializacao", action="store_true", help=argparse.SUPPRESS)
 
     p = sub.add_parser("login", help="entrar nas lojas (detecta o login sozinho)")
-    p.add_argument("lojas", nargs="*", help="steam, epic, gog (padrão: as ativadas)")
+    p.add_argument("lojas", nargs="*", help=f"{', '.join(LOJAS)} (padrão: as ativadas)")
 
     p = sub.add_parser("status", help="mostra em quais lojas você está conectado")
     p.add_argument("--lojas")

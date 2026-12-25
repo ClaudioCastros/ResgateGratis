@@ -1,4 +1,5 @@
-RESGATE GRÁTIS - pega sozinho os jogos grátis da Steam, Epic Games e GOG
+RESGATE GRÁTIS - pega sozinho os jogos grátis da Steam, Epic Games, GOG
+e Amazon Luna (para assinantes do Amazon Prime)
 ==========================================================================
 
 COMO USAR
@@ -22,6 +23,9 @@ COMO USAR
     ("lembrar de mim"), neste PC, em %LOCALAPPDATA%\ResgateGratis.
   - Nada é enviado para outro lugar além das próprias lojas.
   - A Epic costuma pedir um captcha: o app mostra a janela e você resolve.
+  - Jogos com conteúdo adulto/erótico só são resgatados se você confirmar.
+  - Na Amazon Luna, alguns jogos vêm como código para ativar em outra loja
+    (ex.: GOG). O código aparece na tela e fica salvo no Histórico.
   - Automatizar o resgate pode não ser permitido pelos termos de alguma loja.
     Use por sua conta.
 

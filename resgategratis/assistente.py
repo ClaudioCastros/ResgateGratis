@@ -11,7 +11,8 @@ from .lojas import LOJAS
 from .ui import Confirma, console
 
 BOAS_VINDAS = """\
-O [bold]Resgate Grátis[/] pega para você os jogos grátis da [bold]Steam[/], [bold]Epic Games[/] e [bold]GOG[/].
+O [bold]Resgate Grátis[/] pega para você os jogos grátis da [bold]Steam[/], [bold]Epic Games[/], [bold]GOG[/]
+e [bold]Amazon Luna[/] (para assinantes Prime).
 Depois de configurado, ele roda sozinho quando o PC liga e avisa por notificação.
 
 [bold]Sobre a sua segurança[/]
@@ -23,6 +24,7 @@ Depois de configurado, ele roda sozinho quando o PC liga e avisa por notificaç�
 [bold]É bom saber[/]
   • A Epic costuma pedir um [bold]captcha[/] ao resgatar. O app mostra a janela e
     você resolve (o app nunca tenta burlar o captcha).
+  • Jogos com [bold]conteúdo adulto/erótico[/] só são resgatados se você confirmar.
   • Automatizar o resgate pode não ser permitido pelos termos de uso de alguma loja.
     Use por sua conta.\
 """
@@ -43,7 +45,14 @@ def executar(cfg: dict) -> None:
 
     total = 4
     _passo(1, total, "Lojas")
-    escolhidas = [c for c, loja in LOJAS.items() if Confirma.ask(f"  Resgatar jogos da [bold]{loja.nome}[/]?", default=True)]
+    escolhidas = [
+        c
+        for c, loja in LOJAS.items()
+        if Confirma.ask(
+            f"  Resgatar jogos da [bold]{loja.nome}[/]?" + (f" [dim]({loja.requisito})[/]" if loja.requisito else ""),
+            default=not loja.requisito,
+        )
+    ]
     if not escolhidas:
         ui.aviso("Nenhuma loja escolhida; deixei todas ativadas. Dá para mudar em Configurações.")
         escolhidas = list(LOJAS)

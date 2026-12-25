@@ -61,3 +61,37 @@ def test_historico_so_registra_concluidos():
     historico.registrar("steam", "app:1", "A", "u", "resgatado")
     assert historico.ja_concluido("steam", "app:1")
     assert not historico.ja_concluido("epic", "app:1")
+
+
+def test_historico_guarda_recusa_de_conteudo_adulto():
+    historico.registrar("epic", "x:1", "Jogo", "u", "aguarda_confirmacao")
+    assert historico.anterior("epic", "x:1") is None
+    historico.registrar("epic", "x:1", "Jogo", "u", "recusado", "Steam: nudez")
+    assert historico.anterior("epic", "x:1") == "recusado"
+    assert not historico.ja_concluido("epic", "x:1")
+    historico.registrar("epic", "x:1", "Jogo", "u", "resgatado")
+    assert historico.anterior("epic", "x:1") == "resgatado"
+    assert historico.carregar()[0]["detalhe"] == "Steam: nudez"
+
+
+def test_config_conteudo_adulto(dados_temporarios):
+    assert config.carregar()["conteudo_adulto"] == "perguntar"
+    config.ARQUIVO_USUARIO.write_text(json.dumps({"conteudo_adulto": "talvez"}), encoding="utf-8")
+    assert config.carregar()["conteudo_adulto"] == "perguntar"
+    config.ARQUIVO_USUARIO.write_text(json.dumps({"conteudo_adulto": "pular"}), encoding="utf-8")
+    assert config.carregar()["conteudo_adulto"] == "pular"
+
+
+def test_decidir_conteudo_adulto(monkeypatch, cfg):
+    from resgategratis import cli, ui
+
+    respostas = []
+    monkeypatch.setattr(ui.Confirma, "ask", classmethod(lambda cls, *a, **k: respostas.pop(0)))
+    assert cli.decidir_adulto("J", "m", cfg, interativo=False) == "aguarda_confirmacao"
+    respostas[:] = [False, True]
+    assert cli.decidir_adulto("J", "m", cfg, interativo=True) == "recusado"
+    assert cli.decidir_adulto("J", "m", cfg, interativo=True) == "resgatar"
+    cfg["conteudo_adulto"] = "pular"
+    assert cli.decidir_adulto("J", "m", cfg, interativo=True) == "adulto_pulado"
+    cfg["conteudo_adulto"] = "resgatar"
+    assert cli.decidir_adulto("J", "m", cfg, interativo=False) == "resgatar"

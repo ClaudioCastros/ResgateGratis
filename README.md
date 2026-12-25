@@ -1,6 +1,7 @@
 # Resgate Grátis
 
-Resgata automaticamente os jogos grátis da **Steam**, **Epic Games** e **GOG**. Roda discretamente quando
+Resgata automaticamente os jogos grátis da **Steam**, **Epic Games**, **GOG** e **Amazon Luna**
+(antigo Prime Gaming, para assinantes Prime). Roda discretamente quando
 o PC liga (e todo dia num horário fixo) e avisa por notificação do Windows.
 
 ## Para quem vai usar
@@ -18,8 +19,10 @@ O aviso aparece com qualquer programa novo sem assinatura paga. Detalhes em [`LE
   navegador (Edge) exclusivo do app.
 - Fica salva só a **sessão** ("lembrar de mim"), em `%LOCALAPPDATA%\ResgateGratis\perfil-navegador`, no seu PC.
 - Nada é enviado para servidores que não sejam os das próprias lojas e, para o aviso de versão nova,
-  a API pública do GitHub. Não há telemetria.
+  a API pública do GitHub. Não há telemetria. Para saber se um jogo é erótico, o app procura o **título**
+  do jogo nas APIs públicas da Steam e da GOG (sem login e sem dados seus).
 - A Epic costuma pedir **captcha**: o app mostra a janela e você resolve. Ele nunca tenta burlar o captcha.
+- Jogos de **temática adulta/erótica** só são resgatados se você confirmar (dá para mudar em Configurações).
 - Automatizar o resgate pode não ser permitido pelos termos de uso de alguma loja. Use por sua conta.
 
 ## Como funciona
@@ -29,11 +32,17 @@ O aviso aparece com qualquer programa novo sem assinatura paga. Detalhes em [`LE
 | Steam | busca da loja com desconto de 100% | "Add to Account"; confirma na lista de itens da conta. DLC sem o jogo base é pulado |
 | Epic | API pública de promoções | tela de idade → "Get" → captcha (você) → "Place Order"; confirma "In Library" |
 | GOG | banner de giveaway na página inicial | "Add to library" no banner |
+| Amazon Luna | cards de `luna.amazon.com/claims/home` | "Get game" na página do jogo. Amazon Games: vai para a biblioteca; GOG, Legacy etc.: mostra o **código** para ativar (fica no histórico); Epic: pode exigir vincular a conta uma vez |
 
 - **Execução automática:** atalho minimizado na pasta Inicializar + tarefa diária (`schtasks`, padrão 13:30,
   logo depois da troca semanal da Epic). Nenhum dos dois exige administrador. Se o app mudar de pasta, os
   caminhos são corrigidos sozinhos na próxima execução.
-- **Notificações:** jogos resgatados, captcha da Epic, login expirado, falhas e versão nova.
+- **Notificações:** jogos resgatados (e códigos para ativar), captcha da Epic, jogo adulto esperando
+  confirmação, conta a vincular na Luna, login expirado, falhas e versão nova.
+- **Conteúdo adulto/erótico:** a Steam informa pelos descritores de conteúdo (ids 3 e 4: sexual
+  adulto/frequente; o id 1, que The Witcher 3 e Cyberpunk 2077 têm, não conta). Para as outras lojas o título
+  é procurado na Steam e na GOG (tag `NSFW`). Opções: perguntar (padrão), nunca resgatar ou resgatar sem
+  perguntar. Quem recusa não é perguntado de novo. Rodando sozinho, o jogo fica esperando e chega uma notificação.
 - Dados (no `.exe`): `%LOCALAPPDATA%\ResgateGratis\`, com `config.json`, `historico.json`, `logs\`, `capturas\`.
   Atualizar é só extrair o zip novo por cima: login e histórico são mantidos.
 

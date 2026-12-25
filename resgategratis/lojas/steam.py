@@ -6,6 +6,7 @@ import time
 
 from playwright.sync_api import Page
 
+from . import adulto
 from .base import Loja, Oferta, Resultado, http_get, visivel
 
 BUSCA = (
@@ -74,19 +75,27 @@ class Steam(Loja):
         return ofertas
 
     def _detalhes(self, oferta: Oferta) -> None:
-        """Tipo do item e, se for DLC, qual é o jogo base exigido."""
+        """Tipo do item, classificação de conteúdo e, se for DLC, qual é o jogo base exigido."""
         appid = oferta.extra.get("appid")
         if not appid:
             return
         try:
-            d = http_get(f"https://store.steampowered.com/api/appdetails?appids={appid}&filters=basic")
+            d = http_get(f"https://store.steampowered.com/api/appdetails?appids={appid}&filters=basic,content_descriptors")
             dados = d[appid]["data"]
         except Exception:
             return
         oferta.extra["tipo"] = dados.get("type")
+        oferta.extra["descritores"] = (dados.get("content_descriptors") or {}).get("ids") or []
         base = dados.get("fullgame") or {}
         if base.get("appid"):
             oferta.extra["jogo_base"] = (int(base["appid"]), base.get("name") or f"App {base['appid']}")
+
+    def conteudo_adulto(self, oferta: Oferta) -> str | None:
+        if "descritores" in oferta.extra:  # a Steam já informou: não precisa procurar
+            return adulto.descritores_steam(oferta.extra["descritores"]) or (
+                "o título indica conteúdo adulto" if adulto.PALAVRAS.search(oferta.titulo) else None
+            )
+        return super().conteudo_adulto(oferta)
 
     # ------------------------------------------------------------------ login
     def verificar_login(self) -> tuple[bool, str | None]:
